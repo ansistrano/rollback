@@ -1,9 +1,39 @@
+Ansistrano Rollback
+===================
+
 [![CI](https://github.com/ansistrano/rollback/actions/workflows/ci.yml/badge.svg)](https://github.com/ansistrano/rollback/actions/workflows/ci.yml)
 
-Further details on Ansistrano
------------------------------
+**ansistrano.rollback** rolls back an application deployed with [ansistrano.deploy](https://github.com/ansistrano/deploy). It doesn't redeploy anything: the previous release is still on the servers, so the role points the `current` symlink back to it and, by default, deletes the release you rolled back from.
 
-If you want to know more about Ansistrano, please check the [complete Ansistrano docs](https://github.com/ansistrano/deploy/blob/master/README.md)
+Quick Start
+-----------
+
+```
+$ ansible-galaxy install ansistrano.deploy ansistrano.rollback
+```
+
+Use the same `ansistrano_deploy_to` (and `ansistrano_version_dir` and `ansistrano_current_dir`, if you changed them) as in your deployment playbook:
+
+```yaml
+---
+- name: Roll back my app
+  hosts: all
+  vars:
+    ansistrano_deploy_to: "/var/www/my-app"
+  roles:
+    - { role: ansistrano.rollback }
+```
+
+```
+$ ansible-playbook -i hosts rollback.yml
+$ ansible-playbook -i hosts rollback.yml -e ansistrano_rollback_to_release=20260310091544Z
+```
+
+Documentation
+-------------
+
+* [Rolling back](https://github.com/ansistrano/deploy/blob/master/docs/rollback.md): how it works, role variables, hooks and the variables available in them
+* [ansistrano.com](https://ansistrano.com/docs/rolling-back): the complete Ansistrano documentation
 
 Testing
 -------
