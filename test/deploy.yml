@@ -47,3 +47,26 @@
     ansistrano_release_version: "20000101000002Z"
   roles:
     - { role: ansistrano.deploy }
+
+- name: Clear the target for the repeated rollback tests
+  hosts: all
+  tasks:
+    - name: Clear previous deploy target
+      file:
+        path: /tmp/my-twice-app.com
+        state: absent
+
+- name: Deploy three releases for the repeated rollback tests
+  hosts: all
+  vars:
+    ansistrano_deploy_to: "/tmp/my-twice-app.com"
+  tasks:
+    - name: Deploy each release in turn
+      include_role:
+        name: ansistrano.deploy
+      vars:
+        ansistrano_release_version: "{{ item }}"
+      loop:
+        - "20000101000000Z"
+        - "20000101000001Z"
+        - "20000101000002Z"

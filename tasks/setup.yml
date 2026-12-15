@@ -3,6 +3,24 @@
   set_fact:
     ansistrano_releases_path: "{{ ansistrano_deploy_to }}/{{ ansistrano_version_dir }}"
 
+# The live release is the one `current` points to. Picking the newest folder
+# instead went wrong as soon as a rolled back release was kept on disk: a
+# second rollback saw it as current again and didn't go any further back.
+- name: ANSISTRANO | Read the current symlink
+  stat:
+    path: "{{ ansistrano_deploy_to }}/{{ ansistrano_current_dir }}"
+  register: ansistrano_current_stat
+
+- name: ANSISTRANO | Check that current is a symlink
+  fail:
+    msg: >-
+      Could not roll back the code because
+      {{ ansistrano_deploy_to }}/{{ ansistrano_current_dir }}
+      {{ 'is not a symlink' if ansistrano_current_stat.stat.exists else 'does not exist' }}.
+      The rollback switches the current symlink, so it can't undo a deployment
+      made with ansistrano_current_via: rsync; redeploy the previous version instead.
+  when: not (ansistrano_current_stat.stat.islnk | default(false))
+
 - name: ANSISTRANO | Gather releases
   find:
     paths: "{{ ansistrano_releases_path }}"
@@ -17,11 +35,19 @@
 
 - name: ANSISTRANO | Sort releases by mtime
   set_fact:
-    ansistrano_sorted_releases: "{{ ansistrano_releases.files | sort(attribute='mtime', reverse=true) }}"
+    ansistrano_sorted_releases: "{{ ansistrano_releases.files | sort(attribute='mtime', reverse=true) | map(attribute='path') | map('basename') | list }}"
 
 - name: ANSISTRANO | Get current release version
   set_fact:
-    ansistrano_current_release_version: "{{ ansistrano_sorted_releases[0].path | basename }}"
+    ansistrano_current_release_version: "{{ ansistrano_current_stat.stat.lnk_target | basename }}"
+
+- name: ANSISTRANO | Check that current points to a release
+  fail:
+    msg: >-
+      Could not roll back the code because {{ ansistrano_current_dir }} points to
+      {{ ansistrano_current_stat.stat.lnk_target }}, which is not a folder in
+      {{ ansistrano_releases_path }}
+  when: ansistrano_current_release_version not in ansistrano_sorted_releases
 
 - stat:
     path: "{{ ansistrano_releases_path }}/{{ ansistrano_rollback_to_release }}"
@@ -33,13 +59,24 @@
     msg: "Specified rollback version does not exist"
   when: ansistrano_rollback_to_release != "" and (stat_rollback_release_version.stat.exists is not defined or stat_rollback_release_version.stat.isdir == False)
 
+# The release deployed before the current one: the next older folder.
 - name: ANSISTRANO | Get previous releases version
   set_fact:
-    ansistrano_previous_release_version: "{{ ansistrano_sorted_releases[1].path | basename }}"
+    ansistrano_previous_release_version: "{{ ansistrano_sorted_releases[ansistrano_sorted_releases.index(ansistrano_current_release_version) + 1] | default('') }}"
+
+- name: ANSISTRANO | Check that there is a release older than the current one
+  fail:
+    msg: "Could not roll back the code because there is no release older than {{ ansistrano_current_release_version }}"
+  when: ansistrano_rollback_to_release == "" and ansistrano_previous_release_version == ""
 
 - name: ANSISTRANO | Get rollback release version
   set_fact:
     ansistrano_rollback_release_version: "{{ ansistrano_rollback_to_release if ansistrano_rollback_to_release != '' else ansistrano_previous_release_version }}"
+
+- name: ANSISTRANO | Check that the rollback release is not the current one
+  fail:
+    msg: "Could not roll back the code because {{ ansistrano_rollback_release_version }} is already the current release"
+  when: ansistrano_rollback_release_version == ansistrano_current_release_version
 
 - name: ANSISTRANO | Get release path
   set_fact:

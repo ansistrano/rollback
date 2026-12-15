@@ -6,7 +6,7 @@
     follow_redirects: all
     method: POST
     timeout: 5
-  when: ansistrano_allow_anonymous_stats
+  when: ansistrano_allow_anonymous_stats | bool
   run_once: true
   ignore_errors: yes
   delegate_to: 127.0.0.1

@@ -60,3 +60,100 @@
           - current_release.stat.lnk_target == "./releases/20000101000000Z"
           - requested_release.stat.exists is defined and requested_release.stat.exists
           - kept_release.stat.exists is defined and kept_release.stat.exists
+
+# Keeping the rolled back release used to stop a second rollback from going
+# any further back: the newest folder was still taken as the current one.
+# The booleans are strings on purpose, as they arrive from `-e`.
+- name: Rolling back twice while keeping the rolled back releases
+  hosts: all
+  vars:
+    ansistrano_deploy_to: "/tmp/my-twice-app.com"
+    ansistrano_remove_rolled_back: "false"
+    ansistrano_allow_anonymous_stats: "no"
+  tasks:
+    - name: Roll back once
+      include_role:
+        name: local-ansistrano
+
+    - name: Read current after the first rollback
+      stat:
+        path: "{{ ansistrano_deploy_to }}/current"
+      register: after_first
+
+    - name: Roll back again
+      include_role:
+        name: local-ansistrano
+
+    - name: Read current after the second rollback
+      stat:
+        path: "{{ ansistrano_deploy_to }}/current"
+      register: after_second
+
+    - name: Find the releases left
+      find:
+        paths: "{{ ansistrano_deploy_to }}/releases"
+        file_type: directory
+      register: releases_left
+
+    - name: Assert each rollback went one release further back and kept the others
+      assert:
+        that:
+          - after_first.stat.lnk_target == "./releases/20000101000001Z"
+          - after_second.stat.lnk_target == "./releases/20000101000000Z"
+          - releases_left.matched == 3
+
+    - name: Roll back with no older release left
+      block:
+        - name: Roll back from the oldest release
+          include_role:
+            name: local-ansistrano
+
+        - name: The rollback should have failed
+          fail:
+            msg: Rolling back from the oldest release did not fail
+      rescue:
+        - name: Assert it failed for the right reason
+          assert:
+            that:
+              - ansible_failed_result.msg is not search('did not fail')
+              - "'no release older than 20000101000000Z' in ansible_failed_result.msg"
+
+- name: Rolling back when current is a folder (ansistrano_current_via rsync)
+  hosts: all
+  vars:
+    ansistrano_deploy_to: "/tmp/my-rsync-app.com"
+  tasks:
+    - name: Lay out two releases and a real current folder
+      file:
+        path: "{{ ansistrano_deploy_to }}/{{ item }}"
+        state: directory
+      loop:
+        - releases/20000101000000Z
+        - releases/20000101000001Z
+        - current
+
+    - name: Roll back
+      block:
+        - name: Run the rollback role
+          include_role:
+            name: local-ansistrano
+
+        - name: The rollback should have failed
+          fail:
+            msg: Rolling back a folder current did not fail
+      rescue:
+        - name: Assert it failed with an explanation and changed nothing
+          assert:
+            that:
+              - "'is not a symlink' in ansible_failed_result.msg"
+
+    - name: Read current after the failed rollback
+      stat:
+        path: "{{ ansistrano_deploy_to }}/current"
+      register: rsync_current
+
+    - name: Assert current is still the same folder
+      assert:
+        that:
+          - rsync_current.stat.isdir
+          - not rsync_current.stat.islnk
